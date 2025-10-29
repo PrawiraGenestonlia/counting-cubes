@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Counting Cubes Generator</title>
+  <!-- UI Framework -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- THREE must load BEFORE any script that references `THREE` -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
+  <style>
+    body {
+      background:
+        radial-gradient(circle at 18% 18%, rgba(56,189,248,0.3), transparent 60%),
+        radial-gradient(circle at 78% 10%, rgba(167,139,250,0.25), transparent 52%),
+        radial-gradient(circle at 32% 78%, rgba(94,234,212,0.24), transparent 55%),
+        linear-gradient(160deg, #eef2ff 0%, #f8fafc 45%, #ffe4f3 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
+      color: #0f172a;
+      padding: 4.5rem 2.75rem;
+    }
+    .glass {
+      background: rgba(255,255,255,0.8);
+      backdrop-filter: blur(22px) saturate(185%);
+      border: 1px solid rgba(255,255,255,0.55);
+      border-radius: 30px;
+      padding: 2.5rem;
+      box-shadow: 0 28px 70px -28px rgba(15,23,42,0.38);
+    }
+    .grid-shell {
+      border: 1px solid rgba(148,163,184,0.28);
+      box-shadow: 0 28px 55px -25px rgba(59,130,246,0.38);
+      background: linear-gradient(155deg, rgba(255,255,255,0.85), rgba(226,232,240,0.78));
+      padding: 2.5rem;
+    }
+    .btn {
+      background: linear-gradient(132deg,#2563eb,#7c3aed);
+      color:#fff;
+      transition: transform .22s ease, box-shadow .22s ease, filter .22s ease;
+    }
+    .btn:hover {
+      filter: brightness(1.07);
+      transform: translateY(-2px);
+      box-shadow: 0 18px 32px -12px rgba(79,70,229,0.45);
+    }
+    .card {
+      background: linear-gradient(155deg, rgba(248,250,252,0.96), rgba(226,232,240,0.82));
+      transition: transform .25s ease, box-shadow .25s ease;
+      border: 1px solid rgba(148,163,184,0.28);
+      border-radius: 28px;
+      padding: 1.75rem;
+    }
+    .card:hover {
+      transform: translateY(-6px);
+      box-shadow: 0 35px 80px -40px rgba(30,64,175,0.55);
+    }
+    .canvas-frame {
+      border-radius: 24px;
+      background: linear-gradient(145deg, rgba(255,255,255,0.92), rgba(241,245,249,0.85));
+      padding: 1.4rem;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.6), 0 22px 45px -30px rgba(15,23,42,0.5);
+      overflow: hidden;
+    }
+    .canvas-frame canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 18px;
+    }
+    .label {
+      color:#334155;
+      font-weight:600;
+      font-size:.9rem;
+      letter-spacing:.01em;
+    }
+    .reveal-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.95rem;
+      padding: 0.65rem 1.25rem;
+      border-radius: 9999px;
+      background: linear-gradient(130deg, rgba(59,130,246,0.88), rgba(147,51,234,0.88));
+      color: #f8fafc;
+      border: none;
+      cursor: pointer;
+      box-shadow: 0 20px 35px -22px rgba(99,102,241,0.65);
+      transition: transform .2s ease, box-shadow .2s ease, filter .2s ease;
+    }
+    .reveal-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 24px 40px -20px rgba(79,70,229,0.65);
+      filter: brightness(1.05);
+    }
+    .reveal-btn:disabled {
+      pointer-events: none;
+      opacity: 0.65;
+    }
+    .answer-wrap {
+      width: 100%;
+      margin-top: 0.9rem;
+      background: rgba(79,70,229,0.12);
+      border: 1px solid rgba(120,113,198,0.28);
+      border-radius: 18px;
+      padding: 1rem 1.2rem;
+      color: #4338ca;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.6rem;
+      transform: translateY(8px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .25s ease, transform .25s ease;
+    }
+    .answer-wrap.show {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+    .select, .input {
+      border: 1px solid #d1d5db;
+      border-radius: 16px;
+      padding: .7rem 0.9rem;
+      outline: none;
+      background: rgba(255,255,255,0.9);
+    }
+    .select:focus, .input:focus {
+      box-shadow: 0 0 0 3px rgba(120,113,198,.28);
+      border-color: rgba(120,113,198,.6);
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+    .small { font-size: 0.8rem; color:#6b7280; }
+    .notice {
+      animation: fadeSlide 0.4s ease both;
+      border: 1px solid rgba(248,113,113,0.35);
+      background: rgba(254,242,242,0.8);
+      color: #b91c1c;
+    }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @media (max-width: 1024px) {
+      body {
+        padding: 3.75rem 2rem;
+      }
+      .hero-title {
+        font-size: 3.6rem;
+      }
+      .worksheets-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    @media (max-width: 768px) {
+      body {
+        padding: 3.25rem 1.5rem;
+      }
+      .glass {
+        padding: 2rem;
+      }
+      .hero-title {
+        font-size: 3rem;
+      }
+      .answer-wrap {
+        font-size: 0.95rem;
+      }
+      .canvas-frame {
+        padding: 1.2rem;
+      }
+      .worksheets-grid {
+        grid-template-columns: repeat(1, minmax(0, 1fr));
+        padding: 1.75rem;
+      }
+    }
+    @media (max-width: 540px) {
+      body {
+        padding: 2.4rem 1.2rem;
+      }
+      .hero-title {
+        font-size: 2.55rem;
+      }
+      .control-grid {
+        grid-template-columns: repeat(1, minmax(0, 1fr));
+      }
+      .reveal-btn {
+        width: 100%;
+        justify-content: center;
+      }
+      .grid-shell {
+        padding: 1.5rem;
+      }
+      .canvas-frame {
+        padding: 1rem;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center text-gray-800">
+  <div class="max-w-6xl w-full flex flex-col items-center text-center mb-12">
+    <p class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/70 backdrop-blur border border-indigo-100 text-sm text-indigo-500 font-medium shadow-sm mb-4">
+      <span>✨ Fresh look</span>
+      <span class="inline-block h-1.5 w-1.5 rounded-full bg-indigo-400"></span>
+      <span>Three-dimensional brain teasers</span>
+    </p>
+    <h1 class="text-6xl font-semibold mb-6 tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-blue-600 via-indigo-500 to-purple-500">
+      Counting Cubes Generator
+    </h1>
+    <p class="text-lg text-slate-500 max-w-3xl">
+      Instantly create printable isometric puzzles that challenge students to visualize 3D structures, count volumes, and develop spatial reasoning skills.
+    </p>
+  </div>
+
+  <div id="notice" class="w-full max-w-5xl mb-6"></div>
+
+  <!-- Control Panel -->
+  <div class="glass rounded-3xl w-full max-w-5xl mb-10 shadow-2xl">
+    <div class="grid control-grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-6 mb-8">
+      <label class="flex flex-col text-left">
+        <span class="label uppercase text-xs tracking-[0.18em] text-slate-400 mb-2">Max Height</span>
+        <input id="maxHeight" type="number" value="5" min="1" max="20" class="input mt-1">
+      </label>
+      <label class="flex flex-col text-left">
+        <span class="label uppercase text-xs tracking-[0.18em] text-slate-400 mb-2">Max Width</span>
+        <input id="maxWidth" type="number" value="5" min="1" max="20" class="input mt-1">
+      </label>
+      <label class="flex flex-col text-left">
+        <span class="label uppercase text-xs tracking-[0.18em] text-slate-400 mb-2">Max Depth</span>
+        <input id="maxDepth" type="number" value="5" min="1" max="20" class="input mt-1">
+      </label>
+      <label class="flex flex-col text-left">
+        <span class="label uppercase text-xs tracking-[0.18em] text-slate-400 mb-2">Shape Count</span>
+        <input id="numShapes" type="number" value="20" min="1" max="100" class="input mt-1">
+      </label>
+      <label class="flex flex-col text-left lg:col-span-2">
+        <span class="label uppercase text-xs tracking-[0.18em] text-slate-400 mb-2">Difficulty</span>
+        <select id="difficulty" class="select mt-1">
+          <option value="easy" selected>Easy</option>
+          <option value="medium">Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+      </label>
+    </div>
+    <div class="flex flex-col sm:flex-row gap-4">
+      <button id="generateBtn" class="btn py-3 rounded-xl text-lg font-semibold shadow-sm active:scale-[0.98] flex-1">
+        Generate Worksheet
+      </button>
+    </div>
+  </div>
+
+  <!-- Puzzles -->
+  <div id="worksheets" class="grid-shell glass rounded-[26px] grid worksheets-grid grid-cols-1 gap-10 w-full max-w-6xl sm:grid-cols-2 xl:grid-cols-3 bg-white/70"></div>
+
+  <!-- Application Script (runs AFTER THREE has loaded) -->
+  <script>
+    const notice = document.getElementById('notice');
+
+    // --- Guards to avoid "THREE is not defined" ---
+    if (!window.THREE) {
+      notice.innerHTML = '<div class="notice glass rounded-2xl p-4 flex items-start gap-3 text-sm"><span>❌</span><div><strong class="block mb-1">THREE.js failed to load.</strong><span>Please check your network or CDN access.</span></div></div>';
+      const generate = document.getElementById('generateBtn');
+      if (generate) { generate.disabled = true; generate.classList.add('opacity-60', 'pointer-events-none'); }
+    }
+
+    // Pastel palette
+    const PASTELS = [0xCFE8FF, 0xFFE6F1, 0xDDEFD3, 0xFFE8C7, 0xE3D8FF, 0xCBEAFE, 0xFFF3C4, 0xFAD4E6];
+    const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min; // inclusive
+
+    function pickDims(maxH, maxW, maxD){
+      return {
+        H: randInt(1, Math.max(1, maxH)),
+        W: randInt(1, Math.max(1, maxW)),
+        D: randInt(1, Math.max(1, maxD)),
+      };
+    }
+
+    function buildGrid(maxH, maxW, maxD, difficulty){
+      const {H, W, D} = pickDims(maxH, maxW, maxD);
+      const baseP = difficulty === 'easy' ? 0.55 : difficulty === 'medium' ? 0.7 : 0.85;
+      const decay = difficulty === 'easy' ? 0.70 : difficulty === 'medium' ? 0.82 : 0.9;
+      const grid = Array.from({length:H}, () => Array.from({length:W}, () => Array(D).fill(0)));
+
+      // base layer
+      let baseCount = 0;
+      for(let x=0; x<W; x++){
+        for(let y=0; y<D; y++){
+          if(Math.random() < baseP){ grid[0][x][y] = 1; baseCount++; }
+        }
+      }
+      if(baseCount === 0){ grid[0][Math.floor(Math.random()*W)][Math.floor(Math.random()*D)] = 1; baseCount = 1; }
+
+      // upper layers with support rule
+      for(let z=1; z<H; z++){
+        for(let x=0; x<W; x++){
+          for(let y=0; y<D; y++){
+            if(grid[z-1][x][y] === 1 && Math.random() < Math.pow(decay, z)){
+              grid[z][x][y] = 1;
+            }
+          }
+        }
+      }
+
+      return {grid, dims:{H,W,D}};
+    }
+
+    function countGrid(grid){
+      let c = 0; for(const layer of grid){ for(const col of layer){ for(const v of col){ if(v) c++; } } } return c;
+    }
+
+    function drawGridToCanvas(canvasId, gridObj){
+      const {grid, dims:{H,W,D}} = gridObj;
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return;
+
+      const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true});
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2.5);
+      renderer.setPixelRatio(pixelRatio);
+      const targetSize = Math.min(360, Math.max(260, window.innerWidth / 1.4));
+      renderer.setSize(targetSize, targetSize, false);
+      canvas.style.width = '100%';
+      canvas.style.height = 'auto';
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+
+      const scene = new THREE.Scene();
+
+      // Camera positioned for a gentle isometric perspective
+      const maxDim = Math.max(W, D, H);
+      const frustum = maxDim * 1.8;
+      const camera = new THREE.OrthographicCamera(-frustum, frustum, frustum, -frustum, -80, 200);
+      camera.position.set(maxDim * 2.6, maxDim * 2.3, maxDim * 2.1);
+      camera.lookAt(0, maxDim * 0.22, 0);
+
+      const group = new THREE.Group();
+      const spacing = 1.15;
+      const halfW = ((W - 1) * spacing) / 2;
+      const halfD = ((D - 1) * spacing) / 2;
+      const baseOffset = ((H - 1) * spacing) / 2;
+      const geom = new THREE.BoxGeometry(1,1,1);
+      const materials = PASTELS.map(color => new THREE.MeshPhysicalMaterial({
+        color,
+        roughness: 0.28,
+        metalness: 0.08,
+        clearcoat: 0.35,
+        clearcoatRoughness: 0.25,
+        sheen: 0.25,
+        sheenRoughness: 0.85,
+        envMapIntensity: 0.5,
+        flatShading: false
+      }));
+
+      for(let z=0; z<H; z++){
+        for(let x=0; x<W; x++){
+          for(let y=0; y<D; y++){
+            if(grid[z][x][y]){
+              const mat = materials[(x + y + z) % materials.length];
+              const mesh = new THREE.Mesh(geom, mat);
+              mesh.position.set(
+                (x * spacing) - halfW,
+                (z * spacing) - baseOffset * 0.45,
+                (y * spacing) - halfD
+              );
+              group.add(mesh);
+            }
+          }
+        }
+      }
+
+      group.rotation.set(0.78, Math.PI / 4.3, 0.08);
+      group.position.y = -0.45;
+      group.scale.setScalar(0.92);
+      scene.add(group);
+
+      // Soft lighting for gentle highlights without harsh edges
+      const hemi = new THREE.HemisphereLight(0xf8fbff, 0xdbeafe, 0.9);
+      scene.add(hemi);
+      const key = new THREE.DirectionalLight(0xffffff, 0.95);
+      key.position.set(12, 20, 16);
+      scene.add(key);
+      const fill = new THREE.DirectionalLight(0xe0e7ff, 0.5);
+      fill.position.set(-10, 12, -14);
+      scene.add(fill);
+      scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+
+      renderer.render(scene, camera);
+      renderer.dispose();
+    }
+
+    function generatePuzzles(n, maxH, maxW, maxD, difficulty){
+      const container = document.getElementById('worksheets');
+      container.innerHTML = '';
+      notice.innerHTML = '';
+
+      n = Math.max(1, Math.min(100, n|0));
+      maxH = Math.max(1, maxH|0); maxW = Math.max(1, maxW|0); maxD = Math.max(1, maxD|0);
+
+      for(let i=1; i<=n; i++){
+        const gridObj = buildGrid(maxH, maxW, maxD, difficulty);
+        const answer = countGrid(gridObj.grid);
+        const canvasId = `canvas${i}`;
+        const indexLabel = String(i).padStart(2, '0');
+
+        const card = document.createElement('div');
+        card.className = 'card glass flex flex-col items-stretch border border-transparent';
+        card.innerHTML = `
+          <div class="flex w-full items-center justify-between mb-4">
+            <h3 class="text-xl font-semibold text-slate-700">Puzzle ${i}</h3>
+            <span class="text-xs font-semibold uppercase tracking-[0.35em] text-slate-400">#${indexLabel}</span>
+          </div>
+          <div class="canvas-frame mb-5">
+            <canvas id="${canvasId}" width="360" height="360"></canvas>
+          </div>
+          <button type="button" class="reveal-btn mt-auto" aria-expanded="false">
+            <span class="text-lg" aria-hidden="true">👀</span>
+            <span class="label-text">Reveal Answer</span>
+          </button>
+          <div class="answer-wrap" aria-hidden="true">
+            <span aria-hidden="true">✅</span>
+            <span>${answer} cubes</span>
+          </div>
+          <p class="mt-5 text-xs text-slate-400 uppercase tracking-[0.18em]">Dims used: ${gridObj.dims.W}×${gridObj.dims.D}×${gridObj.dims.H}</p>`;
+
+        const btn = card.querySelector('.reveal-btn');
+        const ans = card.querySelector('.answer-wrap');
+        const labelText = card.querySelector('.label-text');
+        const icon = card.querySelector('.reveal-btn span[aria-hidden="true"]');
+
+        btn.addEventListener('click', ()=>{
+          const showing = ans.classList.toggle('show');
+          btn.setAttribute('aria-expanded', showing);
+          ans.setAttribute('aria-hidden', !showing);
+          if (labelText) { labelText.textContent = showing ? 'Hide Answer' : 'Reveal Answer'; }
+          if (icon) { icon.textContent = showing ? '🙌' : '👀'; }
+        });
+
+        container.appendChild(card);
+        drawGridToCanvas(canvasId, gridObj);
+      }
+    }
+
+    // --- Wire up ---
+    document.getElementById('generateBtn').addEventListener('click', () => {
+      const h = parseInt(document.getElementById('maxHeight').value, 10) || 5;
+      const w = parseInt(document.getElementById('maxWidth').value, 10) || 5;
+      const d = parseInt(document.getElementById('maxDepth').value, 10) || 5;
+      const n = parseInt(document.getElementById('numShapes').value, 10) || 20;
+      const diff = document.getElementById('difficulty').value;
+      generatePuzzles(n, h, w, d, diff);
+    });
+  </script>
+</body>
+</html>
