@@ -426,23 +426,26 @@
       let grid;
       let actualCount = 0;
       let attempts = 0;
-      const maxAttempts = 100;
+      const maxAttempts = 250;
 
       // Keep generating until we meet the minimum density requirement
       do {
         grid = generateGridWithTarget(H, W, D, targetCubes, difficulty);
+        
+        // Ensure connectivity at base level
+        ensureBaseConnectivity(grid);
+        
+        // Ensure all cubes are visible from the isometric view
+        ensureVisibility(grid);
+        
+        // Recount after all modifications
         actualCount = countGrid(grid);
         attempts++;
       } while (actualCount < minCubes && attempts < maxAttempts);
 
-      // Ensure all cubes are visible from the isometric view
-      ensureVisibility(grid);
-      
-      // Recount after visibility enforcement
-      actualCount = countGrid(grid);
-      
-      // If we lost too many cubes, regenerate
-      if (actualCount < minCubes && attempts < maxAttempts) {
+      // Final check - if still under minimum, force retry
+      if (actualCount < minCubes) {
+        console.warn(`Failed to meet density after ${maxAttempts} attempts. Got ${actualCount}, needed ${minCubes}`);
         return buildGrid(H, W, D, difficulty);
       }
 
@@ -456,29 +459,46 @@
 
       let placedCubes = 0;
       
-      // Create base layer with good coverage
-      // Base should have at least 40% of the target cubes
-      const baseTarget = Math.max(2, Math.ceil(targetCubes * 0.45));
-      const baseCells = [];
+      // Start with a connected base using flood-fill approach
+      // Pick a random starting point
+      const startX = Math.floor(Math.random() * W);
+      const startY = Math.floor(Math.random() * D);
+      grid[0][startX][startY] = 1;
+      placedCubes++;
       
-      for(let x = 0; x < W; x++) {
-        for(let y = 0; y < D; y++) {
-          baseCells.push([x, y]);
+      // Calculate how many base cubes we need
+      const baseTarget = Math.max(Math.ceil(W * D * 0.5), Math.ceil(targetCubes * 0.4));
+      
+      // Grow the base layer in a connected manner
+      const baseFrontier = [[startX, startY]];
+      
+      while(placedCubes < baseTarget && baseFrontier.length > 0) {
+        // Pick a random cell from frontier
+        const idx = Math.floor(Math.random() * baseFrontier.length);
+        const [cx, cy] = baseFrontier[idx];
+        
+        // Find unoccupied neighbors
+        const neighbors = [];
+        const directions = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+        
+        for(const [dx, dy] of directions) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if(nx >= 0 && nx < W && ny >= 0 && ny < D && grid[0][nx][ny] === 0) {
+            neighbors.push([nx, ny]);
+          }
         }
-      }
-      
-      // Shuffle base cells
-      for(let i = baseCells.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [baseCells[i], baseCells[j]] = [baseCells[j], baseCells[i]];
-      }
-      
-      // Place base cubes - ensure we place enough
-      const numBaseCubes = Math.min(baseTarget, baseCells.length);
-      for(let i = 0; i < numBaseCubes; i++) {
-        const [x, y] = baseCells[i];
-        grid[0][x][y] = 1;
-        placedCubes++;
+        
+        if(neighbors.length > 0) {
+          // Add a random neighbor
+          const [nx, ny] = neighbors[Math.floor(Math.random() * neighbors.length)];
+          grid[0][nx][ny] = 1;
+          placedCubes++;
+          baseFrontier.push([nx, ny]);
+        } else {
+          // This cell has no more neighbors, remove it
+          baseFrontier.splice(idx, 1);
+        }
       }
 
       // Build up layers with support requirement
@@ -502,10 +522,6 @@
           [possiblePositions[i], possiblePositions[j]] = [possiblePositions[j], possiblePositions[i]];
         }
         
-        // Determine how many cubes to place on this layer
-        const remainingCubes = targetCubes - placedCubes;
-        const remainingLayers = H - z;
-        
         // Calculate layer probability based on difficulty
         let layerProbability;
         if (difficulty === 'easy') {
@@ -517,6 +533,7 @@
         }
         
         // Place cubes on this layer
+        const remainingCubes = targetCubes - placedCubes;
         const layerTarget = Math.min(
           possiblePositions.length,
           remainingCubes,
@@ -533,6 +550,57 @@
       }
 
       return grid;
+    }
+
+    function ensureBaseConnectivity(grid) {
+      // Ensure all cubes at base level are connected
+      const H = grid.length;
+      const W = grid[0].length;
+      const D = grid[0][0].length;
+      
+      // Find all base cubes
+      const baseCubes = [];
+      for(let x = 0; x < W; x++) {
+        for(let y = 0; y < D; y++) {
+          if(grid[0][x][y] === 1) {
+            baseCubes.push([x, y]);
+          }
+        }
+      }
+      
+      if(baseCubes.length === 0) return;
+      
+      // Use flood fill to find connected component
+      const visited = Array.from({length: W}, () => Array(D).fill(false));
+      const queue = [baseCubes[0]];
+      visited[baseCubes[0][0]][baseCubes[0][1]] = true;
+      const connected = new Set();
+      connected.add(`${baseCubes[0][0]},${baseCubes[0][1]}`);
+      
+      while(queue.length > 0) {
+        const [x, y] = queue.shift();
+        const directions = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+        
+        for(const [dx, dy] of directions) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if(nx >= 0 && nx < W && ny >= 0 && ny < D && 
+             !visited[nx][ny] && grid[0][nx][ny] === 1) {
+            visited[nx][ny] = true;
+            queue.push([nx, ny]);
+            connected.add(`${nx},${ny}`);
+          }
+        }
+      }
+      
+      // Remove disconnected base cubes and everything above them
+      for(const [x, y] of baseCubes) {
+        if(!connected.has(`${x},${y}`)) {
+          for(let z = 0; z < H; z++) {
+            grid[z][x][y] = 0;
+          }
+        }
+      }
     }
 
     function ensureVisibility(grid) {
